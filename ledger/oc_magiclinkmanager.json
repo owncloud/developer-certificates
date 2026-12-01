@@ -1,0 +1,23 @@
+{
+  "appId": "oc_magiclinkmanager",
+  "owner": {
+    "origin": "github",
+    "repo": "gkellershs/oc_magiclinkmanager"
+  },
+  "claimedAt": "2026-12-01T12:16:41Z",
+  "certificates": [
+    {
+      "serial": "0x2cbae9d6227248b1b0d9452ffe0b75f9",
+      "fingerprint": "sha256:4048b4f8680801d40ed7103dc797705b6815fee7e30b15bca85e67c5f2d3021d",
+      "notBefore": "2026-12-01T12:16:41Z",
+      "notAfter": "2028-11-30T12:16:41Z",
+      "requester": {
+        "origin": "github",
+        "login": "gkellershs",
+        "userId": 124203296
+      },
+      "issueRef": "#95",
+      "status": "active"
+    }
+  ]
+}
