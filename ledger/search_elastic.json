@@ -1,0 +1,23 @@
+{
+  "appId": "search_elastic",
+  "owner": {
+    "origin": "github",
+    "repo": "owncloud/search_elastic"
+  },
+  "claimedAt": "2026-12-08T10:53:27Z",
+  "certificates": [
+    {
+      "serial": "0x45b543b9249f560ba6963109416df4c9",
+      "fingerprint": "sha256:04adb00ca4a717f07e5dd1b99a9ab4c731fc32e45229b79a77b57c6fadfa0998",
+      "notBefore": "2026-12-08T10:53:27Z",
+      "notAfter": "2028-12-07T10:53:27Z",
+      "requester": {
+        "origin": "github",
+        "login": "oc-tmueller",
+        "userId": 323649642
+      },
+      "issueRef": "#96",
+      "status": "active"
+    }
+  ]
+}
