@@ -1,0 +1,23 @@
+{
+  "appId": "duo",
+  "owner": {
+    "origin": "github",
+    "repo": "elie195/duo_provider"
+  },
+  "claimedAt": "2026-12-19T06:28:36Z",
+  "certificates": [
+    {
+      "serial": "0xaaadc2ae7330f13da27a3b25005b7466",
+      "fingerprint": "sha256:ae21920f298a7c563f38bc9ff715efcddae6cf84fbd1effbbc71427e4f87b74a",
+      "notBefore": "2026-12-19T06:28:36Z",
+      "notAfter": "2028-12-18T06:28:36Z",
+      "requester": {
+        "origin": "github",
+        "login": "elie195",
+        "userId": 2161018
+      },
+      "issueRef": "#97",
+      "status": "active"
+    }
+  ]
+}
