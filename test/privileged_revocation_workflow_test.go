@@ -26,6 +26,9 @@ func TestPartnerIssuanceWorkflowInvariants(t *testing.T) {
 	if err := yaml.Unmarshal(mustRead(t, repoPath(".github", "workflows", "partner-issuance.yml")), &wf); err != nil {
 		t.Fatalf("parse partner-issuance.yml: %v", err)
 	}
+	if len(wf.Jobs) == 0 {
+		t.Fatal("partner-issuance.yml: no jobs parsed")
+	}
 	for name, job := range wf.Jobs {
 		if job.If != "github.ref == 'refs/heads/main'" {
 			t.Errorf("partner-issuance.yml: job %s if = %q, want it restricted to refs/heads/main", name, job.If)

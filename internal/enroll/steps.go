@@ -101,7 +101,7 @@ func (d Deps) issue(ctx context.Context, issue ghclient.Issue, f form, appID str
 	}
 
 	owner := ledger.Owner{Origin: ledger.OriginGitHub, Repo: f.Repo}
-	if err := d.commitLedger(ctx, appID, owner, entry, existing, prevSHA); err != nil {
+	if err := d.commitLedger(ctx, appID, owner, entry, existing, prevSHA, decideCheck(appID, f.Repo)); err != nil {
 		return err
 	}
 
@@ -120,9 +120,10 @@ func (d Deps) issue(ctx context.Context, issue ghclient.Issue, f form, appID str
 // commitLedger appends entry to the appId's ledger and writes it back, retrying
 // on a write conflict by re-reading and re-applying (spec §2, §4 step 10). owner
 // is recorded when the appId has no ledger yet (a new claim). The caller has
-// checked ownership against existing; a ledger re-read after a conflict is
-// checked again, so a claim that landed in between is never appended to.
-func (d Deps) commitLedger(ctx context.Context, appID string, owner ledger.Owner, entry ledger.Certificate, existing *ledger.Ledger, prevSHA string) error {
+// checked ownership against existing; a ledger re-read after a conflict goes
+// through the caller's same check again, so a claim that landed in between is
+// never appended to.
+func (d Deps) commitLedger(ctx context.Context, appID string, owner ledger.Owner, entry ledger.Certificate, existing *ledger.Ledger, prevSHA string, check func(*ledger.Ledger) error) error {
 	now := d.Clock.Now()
 	var lastConflict error
 	for attempt := 0; attempt < maxLedgerRetries; attempt++ {
@@ -154,11 +155,26 @@ func (d Deps) commitLedger(ctx context.Context, appID string, owner ledger.Owner
 		if err != nil {
 			return err
 		}
-		if err := checkOwner(appID, existing, owner); err != nil {
+		if err := check(existing); err != nil {
 			return fmt.Errorf("enroll: ledger changed during issuance, serial %s not recorded: %w", entry.Serial, err)
 		}
 	}
 	return fmt.Errorf("enroll: ledger write for %s conflicted after %d retries: %w", appID, maxLedgerRetries, lastConflict)
+}
+
+// decideCheck is the self-service ownership rule (ledger.Decide, spec §4 step 8)
+// as a commitLedger re-check.
+func decideCheck(appID, repo string) func(*ledger.Ledger) error {
+	return func(l *ledger.Ledger) error {
+		switch ledger.Decide(l, repo) {
+		case ledger.DecisionNewClaim, ledger.DecisionAllowed:
+			return nil
+		case ledger.DecisionRejectedReserved:
+			return fmt.Errorf("%q is a reserved first-party appId", appID)
+		default:
+			return fmt.Errorf("%q is already owned by a different repository", appID)
+		}
+	}
 }
 
 // checkOwner reports whether a certificate for owner may be appended to l: l is

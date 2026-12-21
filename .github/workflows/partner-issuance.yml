@@ -39,8 +39,10 @@ permissions:
 jobs:
   issue:
     name: issue
-    # Only main's issuance code may run with the signing secrets; a dispatch from
-    # another branch is skipped.
+    # Skip a dispatch from another branch so an operator cannot issue with
+    # unreviewed code by mistake. This is not a security boundary: the check
+    # lives in the dispatched branch's copy of this file, and the secrets are
+    # repository-level.
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:

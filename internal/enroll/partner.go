@@ -119,7 +119,8 @@ func PartnerProcess(ctx context.Context, d Deps, req PartnerRequest) (*PartnerRe
 		IssueRef: req.RunRef,
 		Status:   ledger.StatusActive,
 	}
-	if err := d.commitLedger(ctx, appID, owner, entry, existing, prevSHA); err != nil {
+	recheck := func(l *ledger.Ledger) error { return checkOwner(appID, l, owner) }
+	if err := d.commitLedger(ctx, appID, owner, entry, existing, prevSHA, recheck); err != nil {
 		return nil, err
 	}
 
@@ -136,10 +137,13 @@ const (
 // a browser does to text pasted into a single-line workflow_dispatch input. It
 // keeps only the base64 between the markers and re-wraps it. Input without both
 // markers is returned unchanged so csr.Parse reports it; input with more than
-// one CSR is an error, so the run can never sign a CSR the operator did not mean.
+// one PEM block is an error, so the run never signs a CSR the operator did not
+// mean.
 func normalizeCSRPEM(s string) ([]byte, error) {
-	if strings.Count(s, csrBegin) > 1 {
-		return nil, fmt.Errorf("partner: the input holds more than one CSR; dispatch one CSR per run")
+	// Count every PEM block, not just this label, so a second CSR under another
+	// label (e.g. "NEW CERTIFICATE REQUEST") cannot ride along unnoticed.
+	if strings.Count(s, "-----BEGIN ") > 1 {
+		return nil, fmt.Errorf("partner: the input holds more than one PEM block; dispatch one CSR per run")
 	}
 	i := strings.Index(s, csrBegin)
 	j := strings.Index(s, csrEnd)

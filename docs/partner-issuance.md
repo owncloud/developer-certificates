@@ -35,7 +35,9 @@ gh workflow run partner-issuance.yml -R owncloud/developer-certificates \
   -f partner_id=<partner ID> -f csr="$(cat app.csr)" -f identity_checked=true
 ```
 
-Dispatch from `main`; on any other branch the job is skipped. The run fails
+Dispatch from `main`. A run dispatched from another branch is skipped, but it
+still takes the waiting slot described below, so it can cancel someone else's
+waiting run. The run fails
 without writing anything if the input holds more than one CSR, the CN does not
 fit the partner ID, the appId is reserved, or the appId already belongs to a
 different owner. A second run for the same appId and partner ID adds another

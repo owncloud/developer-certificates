@@ -278,14 +278,61 @@ func TestPartnerRetriesPlainConflict(t *testing.T) {
 
 func TestPartnerRejectsSeveralCSRs(t *testing.T) {
 	d, gh := harness(t, time.Now())
-	two := makeCSR(t, testPartner+"_old") + makeCSR(t, testPartner+"_new")
-	_, err := PartnerProcess(context.Background(), d, partnerReq(two))
-	if err == nil || !strings.Contains(err.Error(), "one CSR") {
-		t.Fatalf("err = %v, want a one-CSR error", err)
+	old := strings.ReplaceAll(makeCSR(t, testPartner+"_old"), "CERTIFICATE REQUEST", "NEW CERTIFICATE REQUEST")
+	for name, input := range map[string]string{
+		"two standard":       makeCSR(t, testPartner+"_old") + makeCSR(t, testPartner+"_new"),
+		"NEW-labelled first": old + makeCSR(t, testPartner+"_new"),
+	} {
+		_, err := PartnerProcess(context.Background(), d, partnerReq(input))
+		if err == nil || !strings.Contains(err.Error(), "one CSR") {
+			t.Fatalf("%s: err = %v, want a one-CSR error", name, err)
+		}
 	}
 	for _, id := range []string{testPartner + "_old", testPartner + "_new"} {
 		if _, _, err := gh.GetLedger(context.Background(), id); err == nil {
 			t.Errorf("ledger for %s was written", id)
 		}
+	}
+}
+
+// TestProcessRechecksOwnerAfterConflict: the self-service path re-applies its
+// own ownership rule (ledger.Decide) after a conflict, and still accepts a
+// same-repo ledger whatever its stored origin.
+func TestProcessRechecksOwnerAfterConflict(t *testing.T) {
+	cases := []struct {
+		name    string
+		rival   ledger.Owner
+		wantErr bool
+	}{
+		{name: "other repo claimed meanwhile", rival: ledger.Owner{Origin: ledger.OriginGitHub, Repo: "someone/else"}, wantErr: true},
+		{name: "same repo, origin not github", rival: ledger.Owner{Origin: "", Repo: testRepo}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			d, gh := harness(t, time.Now())
+			iss := newIssue(makeCSR(t, testAppID), testRepo)
+			gh.SetFile(testRepo, "appinfo/info.xml", []byte(testInfoXML))
+			satisfyChallenge(t, d, gh, iss)
+			iss.Labels = []string{LabelAwaitingChallenge}
+			d.GH = &racingGH{Client: gh, rival: &ledger.Ledger{AppID: testAppID, Owner: tc.rival}}
+
+			err := Process(context.Background(), d, iss)
+			l := readLedger(t, gh, testAppID)
+			if tc.wantErr {
+				if err == nil || !strings.Contains(err.Error(), "already owned") {
+					t.Fatalf("err = %v, want an ownership error", err)
+				}
+				if len(l.Certificates) != 0 {
+					t.Errorf("rival ledger got %d certs, want 0", len(l.Certificates))
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("Process: %v", err)
+			}
+			if len(l.Certificates) != 1 {
+				t.Errorf("ledger has %d certs, want 1", len(l.Certificates))
+			}
+		})
 	}
 }
