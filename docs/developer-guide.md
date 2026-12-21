@@ -210,7 +210,8 @@ security team verifies and revokes.
 
 - **Partners (closed-source):** commercial partners with proprietary apps have a
   separate, contract-backed enrollment — contact us. Private-app appIds are
-  owner-prefixed (`<partnerid>_<app>`). Alternatively, a partner may ship
+  owner-prefixed (`<partnerid>_<app>`, or the partner ID alone for one main
+  app). Alternatively, a partner may ship
   unsigned and have the admin exclude the app from validation (forfeiting
   protections).
 - **Legacy transition:** apps signed under the old (pre-2026) scheme are accepted

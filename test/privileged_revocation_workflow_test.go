@@ -8,12 +8,25 @@ import (
 )
 
 // TestPrivilegedRevocationWorkflowInvariants pins the security-critical
-// properties of the privileged revocation workflow (enrollment spec §5.2): it is
-// workflow_dispatch-ONLY (no schedule, no issue trigger — external filing must
-// never reach it), serialized under the shared ledger-write group (§2), and
-// minimally permissioned (design §10).
+// properties of the privileged revocation workflow (enrollment spec §5.2).
 func TestPrivilegedRevocationWorkflowInvariants(t *testing.T) {
-	raw := mustRead(t, repoPath(".github", "workflows", "privileged-revocation.yml"))
+	assertDispatchOnlyLedgerWorkflow(t, "privileged-revocation.yml")
+}
+
+// TestPartnerIssuanceWorkflowInvariants pins the same properties for the partner
+// issuance workflow (enrollment spec §6).
+func TestPartnerIssuanceWorkflowInvariants(t *testing.T) {
+	assertDispatchOnlyLedgerWorkflow(t, "partner-issuance.yml")
+}
+
+// assertDispatchOnlyLedgerWorkflow checks an org-gated ledger workflow: it is
+// workflow_dispatch-ONLY (no schedule, no issue trigger — external filing must
+// never reach it), serialized under the shared ledger-write group (§2),
+// minimally permissioned (design §10), SHA-pinned, and never expands an
+// expression inside a run: script (operator inputs reach the shell only via env).
+func assertDispatchOnlyLedgerWorkflow(t *testing.T, file string) {
+	t.Helper()
+	raw := mustRead(t, repoPath(".github", "workflows", file))
 
 	// Parse the `on:` triggers as a free-form map so we can assert presence/absence.
 	var top struct {
@@ -23,37 +36,51 @@ func TestPrivilegedRevocationWorkflowInvariants(t *testing.T) {
 			CancelInProgress bool   `yaml:"cancel-in-progress"`
 		} `yaml:"concurrency"`
 		Permissions map[string]string `yaml:"permissions"`
+		Jobs        map[string]struct {
+			Steps []struct {
+				Run string `yaml:"run"`
+			} `yaml:"steps"`
+		} `yaml:"jobs"`
 	}
 	if err := yaml.Unmarshal(raw, &top); err != nil {
-		t.Fatalf("parse privileged-revocation.yml: %v", err)
+		t.Fatalf("parse %s: %v", file, err)
 	}
 
-	// workflow_dispatch is the ONLY trigger (the security property: dispatch-only, §5.2).
+	// workflow_dispatch is the ONLY trigger (the security property: dispatch-only).
 	if _, ok := top.On["workflow_dispatch"]; !ok {
-		t.Error("privileged-revocation.yml: must have a workflow_dispatch trigger")
+		t.Errorf("%s: must have a workflow_dispatch trigger", file)
 	}
 	for key := range top.On {
 		if key != "workflow_dispatch" {
-			t.Errorf("privileged-revocation.yml: unexpected trigger %q (must be workflow_dispatch-ONLY, §5.2)", key)
+			t.Errorf("%s: unexpected trigger %q (must be workflow_dispatch-ONLY)", file, key)
 		}
 	}
 
 	// Shared ledger-write group, never cancelled (§2).
 	if top.Concurrency.Group != "ledger-write" {
-		t.Errorf("concurrency.group = %q, want ledger-write (shared, §2)", top.Concurrency.Group)
+		t.Errorf("%s: concurrency.group = %q, want ledger-write (shared, §2)", file, top.Concurrency.Group)
 	}
 	if top.Concurrency.CancelInProgress {
-		t.Error("cancel-in-progress must be false (§2)")
+		t.Errorf("%s: cancel-in-progress must be false (§2)", file)
 	}
 
 	// Minimal permissions (design §10): the default GITHUB_TOKEN is used only by
 	// actions/checkout, so it is read-only. The ledger write goes through the App token.
 	if top.Permissions["contents"] != "read" {
-		t.Errorf("permissions[contents] = %q, want read", top.Permissions["contents"])
+		t.Errorf("%s: permissions[contents] = %q, want read", file, top.Permissions["contents"])
 	}
 	for key := range top.Permissions {
 		if key != "contents" {
-			t.Errorf("unexpected permission %q (keep minimal, design §10)", key)
+			t.Errorf("%s: unexpected permission %q (keep minimal, design §10)", file, key)
+		}
+	}
+
+	// No template expansion inside run: scripts (script injection).
+	for name, job := range top.Jobs {
+		for i, step := range job.Steps {
+			if strings.Contains(step.Run, "${{") {
+				t.Errorf("%s: job %s step %d expands an expression in run:; pass it via env", file, name, i)
+			}
 		}
 	}
 
@@ -61,7 +88,7 @@ func TestPrivilegedRevocationWorkflowInvariants(t *testing.T) {
 	for _, line := range strings.Split(string(raw), "\n") {
 		l := strings.TrimSpace(line)
 		if strings.HasPrefix(l, "- uses:") && !strings.Contains(l, "@") {
-			t.Errorf("uses without a pinned ref: %q", l)
+			t.Errorf("%s: uses without a pinned ref: %q", file, l)
 		}
 	}
 }

@@ -11,12 +11,13 @@ import (
 // it (GITHUB_TOKEN = steps.apptoken.outputs.token), NOT the default
 // secrets.GITHUB_TOKEN — only the codesign-bot App is a ruleset bypass actor, so
 // the default token cannot write. A regression to secrets.GITHUB_TOKEN would
-// silently break all bot writes, so guard it here across all four workflows.
+// silently break all bot writes, so guard it here across every bot workflow.
 func TestBotWorkflowsUseAppToken(t *testing.T) {
 	for _, wf := range []string{
 		"issuer.yml",
 		"revocation.yml",
 		"privileged-revocation.yml",
+		"partner-issuance.yml",
 		"crl.yml",
 	} {
 		t.Run(wf, func(t *testing.T) {

@@ -1,0 +1,80 @@
+name: partner-issuance
+
+# Org-gated certificate issuance for closed-source partner apps (design §11,
+# enrollment spec §6). This is a workflow_dispatch-ONLY workflow: it has no
+# schedule and no issue trigger, so external issue filing can never reach it.
+# GitHub restricts workflow_dispatch to users with write access to the repo; that
+# platform gate is the org-member authorization, and the triggering github.actor
+# is recorded in the ledger. The operator verifies the partner's identity out of
+# band (contract, known contact) before dispatching. See
+# docs/partner-issuance.md.
+on:
+  workflow_dispatch:
+    inputs:
+      partner_id:
+        description: "Partner ID (lowercase, no underscore); the CSR CN must be it or <partner_id>_<app>"
+        required: true
+      csr:
+        description: "The partner's CSR (PEM; line breaks may be lost when pasted, that is fine)"
+        required: true
+      identity_checked:
+        description: "I verified out of band that this CSR comes from the partner's authorized contact"
+        type: boolean
+        required: true
+        default: false
+
+# Shares the issuer/revocation/CRL concurrency group so all ledger writes are
+# serialized; in-progress runs are never cancelled (enrollment spec §2).
+concurrency:
+  group: ledger-write
+  cancel-in-progress: false
+
+# Minimal permissions (design §10): the workflow's default GITHUB_TOKEN is used
+# ONLY by actions/checkout, so it needs read-only contents. The ledger write goes
+# through the minted codesign-bot App token (passed as GITHUB_TOKEN env to the
+# binary), which is the protected-main bypass actor (§6).
+permissions:
+  contents: read
+
+jobs:
+  issue:
+    name: issue
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require the identity check
+        env:
+          IDENTITY_CHECKED: ${{ inputs.identity_checked }}
+        run: |
+          if [ "$IDENTITY_CHECKED" != "true" ]; then
+            echo "::error::Verify the partner's identity out of band and tick identity_checked before issuing."
+            exit 1
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: stable
+      # Mint a GitHub App token so the bot writes the ledger to protected `main`
+      # under the codesign-bot App identity — the ruleset bypass actor (design §6).
+      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        id: apptoken
+        with:
+          app-id: ${{ secrets.BOT_APP_ID }}
+          private-key: ${{ secrets.BOT_APP_PRIVATE_KEY }}
+          permission-contents: write
+      - name: Run partner issuance
+        env:
+          GITHUB_TOKEN: ${{ steps.apptoken.outputs.token }}
+          ISSUER_BOT_LOGIN: ${{ vars.ISSUER_BOT_LOGIN }}
+          VAULT_ADDR: ${{ secrets.VAULT_ADDR }}
+          VAULT_TOKEN: ${{ secrets.VAULT_TOKEN }}
+          VAULT_TRANSIT_KEY: ${{ vars.VAULT_TRANSIT_KEY }}
+          INTERMEDIATE_KEY_PEM: ${{ secrets.INTERMEDIATE_KEY_PEM }}
+          INTERMEDIATE_CERT: resources/codesigning/intermediates/intermediate-g2.crt
+          PARTNER_ID: ${{ inputs.partner_id }}
+          CSR: ${{ inputs.csr }}
+          ACTOR: ${{ github.actor }}
+          ACTOR_ID: ${{ github.actor_id }}
+          RUN_REF: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: go run ./cmd/partnerissue
