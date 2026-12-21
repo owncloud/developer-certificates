@@ -14,13 +14,15 @@ func TestPrivilegedRevocationWorkflowInvariants(t *testing.T) {
 }
 
 // TestPartnerIssuanceWorkflowInvariants pins the same properties for the partner
-// issuance workflow (enrollment spec §6), plus that it signs only from main.
+// issuance workflow (enrollment spec §6), plus that it runs only from main and
+// only after approval in the partner-issuance environment.
 func TestPartnerIssuanceWorkflowInvariants(t *testing.T) {
 	assertDispatchOnlyLedgerWorkflow(t, "partner-issuance.yml")
 
 	var wf struct {
 		Jobs map[string]struct {
-			If string `yaml:"if"`
+			If          string `yaml:"if"`
+			Environment string `yaml:"environment"`
 		} `yaml:"jobs"`
 	}
 	if err := yaml.Unmarshal(mustRead(t, repoPath(".github", "workflows", "partner-issuance.yml")), &wf); err != nil {
@@ -32,6 +34,9 @@ func TestPartnerIssuanceWorkflowInvariants(t *testing.T) {
 	for name, job := range wf.Jobs {
 		if job.If != "github.ref == 'refs/heads/main'" {
 			t.Errorf("partner-issuance.yml: job %s if = %q, want it restricted to refs/heads/main", name, job.If)
+		}
+		if job.Environment != "partner-issuance" {
+			t.Errorf("partner-issuance.yml: job %s environment = %q, want partner-issuance (approval gate)", name, job.Environment)
 		}
 	}
 }

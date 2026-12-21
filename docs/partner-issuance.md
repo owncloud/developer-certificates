@@ -19,6 +19,28 @@ and it is recorded in the same public ledger.
    `<partner ID>_<app>`, and must equal the `<id>` in the app's
    `appinfo/info.xml`. The key must be EC P-384 (or RSA of at least 3072 bits).
 
+## Approval
+
+Every run waits in the `partner-issuance` environment until a member of
+`@owncloud/security-maintainers` approves it, and only `main` may deploy to that
+environment. Ask one of them to review the run before you expect a
+certificate. The environment is set up in the repository settings:
+
+```sh
+gh api -X PUT repos/owncloud/developer-certificates/environments/partner-issuance \
+  --input - <<'JSON'
+{
+  "reviewers": [{"type": "Team", "id": 18265206}],
+  "prevent_self_review": false,
+  "deployment_branch_policy": {"protected_branches": false, "custom_branch_policies": true}
+}
+JSON
+gh api -X POST repos/owncloud/developer-certificates/environments/partner-issuance/deployment-branch-policies \
+  -f name=main -f type=branch
+```
+
+`18265206` is the id of `owncloud/security-maintainers`.
+
 ## Issue
 
 Actions → **partner-issuance** → *Run workflow*, one run per CSR:

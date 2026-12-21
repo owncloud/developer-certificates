@@ -40,10 +40,14 @@ jobs:
   issue:
     name: issue
     # Skip a dispatch from another branch so an operator cannot issue with
-    # unreviewed code by mistake. This is not a security boundary: the check
-    # lives in the dispatched branch's copy of this file, and the secrets are
-    # repository-level.
+    # unreviewed code by mistake. On its own this is not a security boundary:
+    # the check lives in the dispatched branch's copy of this file.
     if: github.ref == 'refs/heads/main'
+    # Every run waits for approval by a member of @owncloud/security-maintainers.
+    # The environment is configured in the repository settings (deployment
+    # branches: main only; required reviewers: that team), see
+    # docs/partner-issuance.md.
+    environment: partner-issuance
     runs-on: ubuntu-latest
     steps:
       - name: Require the identity check
