@@ -23,12 +23,6 @@ on:
         required: true
         default: false
 
-# Shares the issuer/revocation/CRL concurrency group so all ledger writes are
-# serialized; in-progress runs are never cancelled (enrollment spec §2).
-concurrency:
-  group: ledger-write
-  cancel-in-progress: false
-
 # Minimal permissions (design §10): the workflow's default GITHUB_TOKEN is used
 # ONLY by actions/checkout, so it needs read-only contents. The ledger write goes
 # through the minted codesign-bot App token (passed as GITHUB_TOKEN env to the
@@ -37,16 +31,17 @@ permissions:
   contents: read
 
 jobs:
-  issue:
-    name: issue
+  # Every run waits here for approval by a member of
+  # @owncloud/security-maintainers. The environment is configured in the
+  # repository settings (deployment branches: main only; required reviewers:
+  # that team), see docs/partner-issuance.md. This job holds no lock and no
+  # secrets, so a run waiting for approval blocks nothing else.
+  approve:
+    name: approve
     # Skip a dispatch from another branch so an operator cannot issue with
     # unreviewed code by mistake. On its own this is not a security boundary:
     # the check lives in the dispatched branch's copy of this file.
     if: github.ref == 'refs/heads/main'
-    # Every run waits for approval by a member of @owncloud/security-maintainers.
-    # The environment is configured in the repository settings (deployment
-    # branches: main only; required reviewers: that team), see
-    # docs/partner-issuance.md.
     environment: partner-issuance
     runs-on: ubuntu-latest
     steps:
@@ -58,6 +53,20 @@ jobs:
             echo "::error::Verify the partner's identity out of band and tick identity_checked before issuing."
             exit 1
           fi
+
+  issue:
+    name: issue
+    needs: approve
+    if: github.ref == 'refs/heads/main'
+    # Shares the issuer/revocation/CRL concurrency group so all ledger writes are
+    # serialized; in-progress runs are never cancelled (enrollment spec §2). It
+    # is set on this job, not the workflow, so the lock is taken only once the
+    # run is approved.
+    concurrency:
+      group: ledger-write
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
