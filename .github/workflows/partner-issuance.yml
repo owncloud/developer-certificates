@@ -39,6 +39,9 @@ permissions:
 jobs:
   issue:
     name: issue
+    # Only main's issuance code may run with the signing secrets; a dispatch from
+    # another branch is skipped.
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - name: Require the identity check

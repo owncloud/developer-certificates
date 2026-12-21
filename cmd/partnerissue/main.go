@@ -79,14 +79,15 @@ func run(ctx context.Context) error {
 	}
 
 	// The chain holds no secret, so it goes to both the log and the run summary
-	// for the operator to hand over. Print first: the ledger write has already
-	// happened, and a failing summary write must not lose the certificate.
+	// for the operator to hand over. The certificate is already in the ledger, so
+	// from here on nothing may fail the run: a red run invites a re-run, which
+	// would issue a second certificate.
 	out := fmt.Sprintf("Certificate issued for `%s` (serial `%s`). Send the partner both certificates below: the leaf first, then the intermediate.\n\n```\n%s```\n",
 		res.AppID, res.Serial, res.Chain)
 	fmt.Print(out)
 	if path := os.Getenv("GITHUB_STEP_SUMMARY"); path != "" {
 		if err := os.WriteFile(path, []byte(out), 0o644); err != nil {
-			return fmt.Errorf("write step summary: %w", err)
+			log.Printf("partnerissue: warning: could not write the step summary (%v); copy the chain from the log above", err)
 		}
 	}
 	log.Printf("partnerissue: issued %s for %s (partner %s, actor %s)", res.Serial, res.AppID, req.PartnerID, req.Actor)

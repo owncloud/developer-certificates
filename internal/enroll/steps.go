@@ -119,7 +119,9 @@ func (d Deps) issue(ctx context.Context, issue ghclient.Issue, f form, appID str
 
 // commitLedger appends entry to the appId's ledger and writes it back, retrying
 // on a write conflict by re-reading and re-applying (spec §2, §4 step 10). owner
-// is recorded only when the appId has no ledger yet (a new claim).
+// is recorded when the appId has no ledger yet (a new claim). The caller has
+// checked ownership against existing; a ledger re-read after a conflict is
+// checked again, so a claim that landed in between is never appended to.
 func (d Deps) commitLedger(ctx context.Context, appID string, owner ledger.Owner, entry ledger.Certificate, existing *ledger.Ledger, prevSHA string) error {
 	now := d.Clock.Now()
 	var lastConflict error
@@ -147,11 +149,29 @@ func (d Deps) commitLedger(ctx context.Context, appID string, owner ledger.Owner
 			return fmt.Errorf("enroll: write ledger: %w", err)
 		}
 		lastConflict = err // may carry GitHub's 409 reason (e.g. a ruleset block)
-		// Conflict: another write landed first. Re-read and re-apply.
+		// Conflict: another write landed first. Re-read, re-check, re-apply.
 		existing, prevSHA, err = d.loadLedger(ctx, appID)
 		if err != nil {
 			return err
 		}
+		if err := checkOwner(appID, existing, owner); err != nil {
+			return fmt.Errorf("enroll: ledger changed during issuance, serial %s not recorded: %w", entry.Serial, err)
+		}
 	}
 	return fmt.Errorf("enroll: ledger write for %s conflicted after %d retries: %w", appID, maxLedgerRetries, lastConflict)
+}
+
+// checkOwner reports whether a certificate for owner may be appended to l: l is
+// absent, or it is an unreserved ledger with exactly this owner.
+func checkOwner(appID string, l *ledger.Ledger, owner ledger.Owner) error {
+	if l == nil {
+		return nil
+	}
+	if l.Reserved {
+		return fmt.Errorf("%q is a reserved first-party appId", appID)
+	}
+	if l.Owner != owner {
+		return fmt.Errorf("%q is already owned by %s %q", appID, l.Owner.Origin, l.Owner.Repo)
+	}
+	return nil
 }

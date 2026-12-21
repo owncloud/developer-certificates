@@ -59,7 +59,11 @@ func PartnerProcess(ctx context.Context, d Deps, req PartnerRequest) (*PartnerRe
 		return nil, fmt.Errorf("partner: run reference is required")
 	}
 
-	parsed, err := csr.Parse(normalizeCSRPEM(req.CSR))
+	pemCSR, err := normalizeCSRPEM(req.CSR)
+	if err != nil {
+		return nil, err
+	}
+	parsed, err := csr.Parse(pemCSR)
 	if err != nil {
 		return nil, fmt.Errorf("partner: %w", err)
 	}
@@ -76,13 +80,8 @@ func PartnerProcess(ctx context.Context, d Deps, req PartnerRequest) (*PartnerRe
 	if err != nil {
 		return nil, err
 	}
-	if existing != nil {
-		if existing.Reserved {
-			return nil, fmt.Errorf("partner: %q is a reserved first-party appId", appID)
-		}
-		if existing.Owner != owner {
-			return nil, fmt.Errorf("partner: %q is already owned by %s %q", appID, existing.Owner.Origin, existing.Owner.Repo)
-		}
+	if err := checkOwner(appID, existing, owner); err != nil {
+		return nil, fmt.Errorf("partner: %w", err)
 	}
 
 	issuerCert := d.Signer.IssuerCertificate()
@@ -136,12 +135,16 @@ const (
 // normalizeCSRPEM rebuilds a PEM CSR whose line breaks were lost, which is what
 // a browser does to text pasted into a single-line workflow_dispatch input. It
 // keeps only the base64 between the markers and re-wraps it. Input without both
-// markers is returned unchanged so csr.Parse reports it.
-func normalizeCSRPEM(s string) []byte {
+// markers is returned unchanged so csr.Parse reports it; input with more than
+// one CSR is an error, so the run can never sign a CSR the operator did not mean.
+func normalizeCSRPEM(s string) ([]byte, error) {
+	if strings.Count(s, csrBegin) > 1 {
+		return nil, fmt.Errorf("partner: the input holds more than one CSR; dispatch one CSR per run")
+	}
 	i := strings.Index(s, csrBegin)
 	j := strings.Index(s, csrEnd)
 	if i < 0 || j < i {
-		return []byte(s)
+		return []byte(s), nil
 	}
 	body := strings.Join(strings.Fields(s[i+len(csrBegin):j]), "")
 	var b strings.Builder
@@ -154,5 +157,5 @@ func normalizeCSRPEM(s string) []byte {
 		b.WriteString(body + "\n")
 	}
 	b.WriteString(csrEnd + "\n")
-	return []byte(b.String())
+	return []byte(b.String()), nil
 }

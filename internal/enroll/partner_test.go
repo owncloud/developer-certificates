@@ -217,3 +217,75 @@ func TestPartnerRejectsBadCSR(t *testing.T) {
 		t.Error("expected an error for a non-PEM CSR")
 	}
 }
+
+// racingGH lands a competing ledger write just before the first PutLedger, the
+// way a write outside the ledger-write group would.
+type racingGH struct {
+	*fake.Client
+	raced bool
+	rival *ledger.Ledger
+}
+
+func (r *racingGH) PutLedger(ctx context.Context, appID string, content []byte, prevSHA, msg string) error {
+	if !r.raced {
+		r.raced = true
+		data, err := r.rival.Marshal()
+		if err != nil {
+			return err
+		}
+		r.Client.SetLedger(appID, data)
+	}
+	return r.Client.PutLedger(ctx, appID, content, prevSHA, msg)
+}
+
+// TestPartnerRechecksOwnerAfterConflict: when the write conflicts because
+// someone else claimed the appId meanwhile, the retry must not append the
+// partner's certificate to their ledger.
+func TestPartnerRechecksOwnerAfterConflict(t *testing.T) {
+	for _, rival := range []ledger.Owner{
+		{Origin: ledger.OriginGitHub, Repo: "someone/" + testPartner + "_app"},
+		{Origin: ledger.OriginOwnCloud, Repo: "owncloud/core"},
+	} {
+		t.Run(string(rival.Origin), func(t *testing.T) {
+			d, gh := harness(t, time.Now())
+			appID := testPartner + "_app"
+			rg := &racingGH{Client: gh, rival: &ledger.Ledger{AppID: appID, Owner: rival,
+				Reserved: rival.Origin == ledger.OriginOwnCloud}}
+			d.GH = rg
+			_, err := PartnerProcess(context.Background(), d, partnerReq(makeCSR(t, appID)))
+			if err == nil || !strings.Contains(err.Error(), "already owned") && !strings.Contains(err.Error(), "reserved") {
+				t.Fatalf("err = %v, want an ownership error", err)
+			}
+			if l := readLedger(t, gh, appID); l.Owner != rival || len(l.Certificates) != 0 {
+				t.Errorf("rival ledger changed: owner %+v, %d certs", l.Owner, len(l.Certificates))
+			}
+		})
+	}
+}
+
+// TestPartnerRetriesPlainConflict: a conflict from an unrelated write to the
+// same partner's ledger is still retried and succeeds.
+func TestPartnerRetriesPlainConflict(t *testing.T) {
+	d, gh := harness(t, time.Now())
+	gh.FailNextPutWithConflict = true
+	if _, err := PartnerProcess(context.Background(), d, partnerReq(makeCSR(t, testPartner+"_app"))); err != nil {
+		t.Fatalf("PartnerProcess: %v", err)
+	}
+	if n := len(readLedger(t, gh, testPartner+"_app").Certificates); n != 1 {
+		t.Errorf("ledger has %d certs, want 1", n)
+	}
+}
+
+func TestPartnerRejectsSeveralCSRs(t *testing.T) {
+	d, gh := harness(t, time.Now())
+	two := makeCSR(t, testPartner+"_old") + makeCSR(t, testPartner+"_new")
+	_, err := PartnerProcess(context.Background(), d, partnerReq(two))
+	if err == nil || !strings.Contains(err.Error(), "one CSR") {
+		t.Fatalf("err = %v, want a one-CSR error", err)
+	}
+	for _, id := range []string{testPartner + "_old", testPartner + "_new"} {
+		if _, _, err := gh.GetLedger(context.Background(), id); err == nil {
+			t.Errorf("ledger for %s was written", id)
+		}
+	}
+}

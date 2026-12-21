@@ -14,9 +14,23 @@ func TestPrivilegedRevocationWorkflowInvariants(t *testing.T) {
 }
 
 // TestPartnerIssuanceWorkflowInvariants pins the same properties for the partner
-// issuance workflow (enrollment spec §6).
+// issuance workflow (enrollment spec §6), plus that it signs only from main.
 func TestPartnerIssuanceWorkflowInvariants(t *testing.T) {
 	assertDispatchOnlyLedgerWorkflow(t, "partner-issuance.yml")
+
+	var wf struct {
+		Jobs map[string]struct {
+			If string `yaml:"if"`
+		} `yaml:"jobs"`
+	}
+	if err := yaml.Unmarshal(mustRead(t, repoPath(".github", "workflows", "partner-issuance.yml")), &wf); err != nil {
+		t.Fatalf("parse partner-issuance.yml: %v", err)
+	}
+	for name, job := range wf.Jobs {
+		if job.If != "github.ref == 'refs/heads/main'" {
+			t.Errorf("partner-issuance.yml: job %s if = %q, want it restricted to refs/heads/main", name, job.If)
+		}
+	}
 }
 
 // assertDispatchOnlyLedgerWorkflow checks an org-gated ledger workflow: it is

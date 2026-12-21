@@ -35,10 +35,22 @@ gh workflow run partner-issuance.yml -R owncloud/developer-certificates \
   -f partner_id=<partner ID> -f csr="$(cat app.csr)" -f identity_checked=true
 ```
 
-The run fails without writing anything if the CN does not fit the partner ID,
-the appId is reserved, or the appId already belongs to a different owner. A
-second run for the same appId and partner ID adds another certificate (renewal
-or key rollover).
+Dispatch from `main`; on any other branch the job is skipped. The run fails
+without writing anything if the input holds more than one CSR, the CN does not
+fit the partner ID, the appId is reserved, or the appId already belongs to a
+different owner. A second run for the same appId and partner ID adds another
+certificate (renewal or key rollover), so re-run a red run only after checking
+the ledger.
+
+The run shares the `ledger-write` concurrency group with the issuer bot, which
+polls every 10 minutes, and GitHub keeps only one waiting run per group. If your
+run ends as **cancelled** without having started, a newer run replaced it while
+it was waiting. Nothing was issued; dispatch it again.
+
+The prefix is a convention, not a reservation (design §11): anyone with a
+public repository can claim `<partner ID>_<app>` through the self-service bot
+first. If a run fails because the appId is already owned, check the ledger
+entry before assuming a mistake.
 
 ## Hand over
 
