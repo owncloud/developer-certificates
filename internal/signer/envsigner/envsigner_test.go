@@ -1,4 +1,4 @@
-package main
+package envsigner
 
 import (
 	"crypto/ecdsa"
@@ -18,14 +18,14 @@ import (
 	"github.com/owncloud/developer-certificates/internal/signer/vault"
 )
 
-// newSigner precedence is the security-sensitive core of this change: the
+// New's precedence is the security-sensitive core of this package: the
 // production workflow must pick Vault when it is configured and must never
 // silently fall back to nothing. This table exercises every env-var combination.
 func TestNewSignerPrecedence(t *testing.T) {
 	key := mustP384(t)
 	certPath, keyPEM := writeIntermediate(t, key)
 
-	// Every variable newSigner reads; each case sets a subset and we clear the rest.
+	// Every variable New reads; each case sets a subset and we clear the rest.
 	allVars := []string{"VAULT_ADDR", "VAULT_TOKEN", "VAULT_TRANSIT_KEY", "INTERMEDIATE_KEY_PEM", "INTERMEDIATE_CERT"}
 
 	tests := []struct {
@@ -85,7 +85,7 @@ func TestNewSignerPrecedence(t *testing.T) {
 				t.Setenv(k, v)
 			}
 
-			s, err := newSigner()
+			s, err := New()
 			if tt.wantErr != "" {
 				if err == nil {
 					t.Fatalf("expected error containing %q, got nil", tt.wantErr)

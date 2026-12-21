@@ -100,7 +100,8 @@ func (d Deps) issue(ctx context.Context, issue ghclient.Issue, f form, appID str
 		Status:   ledger.StatusActive,
 	}
 
-	if err := d.commitLedger(ctx, appID, f.Repo, entry, existing, prevSHA); err != nil {
+	owner := ledger.Owner{Origin: ledger.OriginGitHub, Repo: f.Repo}
+	if err := d.commitLedger(ctx, appID, owner, entry, existing, prevSHA); err != nil {
 		return err
 	}
 
@@ -117,17 +118,18 @@ func (d Deps) issue(ctx context.Context, issue ghclient.Issue, f form, appID str
 }
 
 // commitLedger appends entry to the appId's ledger and writes it back, retrying
-// on a write conflict by re-reading and re-applying (spec §2, §4 step 10).
-func (d Deps) commitLedger(ctx context.Context, appID, repo string, entry ledger.Certificate, existing *ledger.Ledger, prevSHA string) error {
+// on a write conflict by re-reading and re-applying (spec §2, §4 step 10). owner
+// is recorded only when the appId has no ledger yet (a new claim).
+func (d Deps) commitLedger(ctx context.Context, appID string, owner ledger.Owner, entry ledger.Certificate, existing *ledger.Ledger, prevSHA string) error {
 	now := d.Clock.Now()
 	var lastConflict error
 	for attempt := 0; attempt < maxLedgerRetries; attempt++ {
 		l := existing
 		if l == nil {
-			// New claim: create the entry bound to the proven repo.
+			// New claim: create the entry bound to the proven owner.
 			l = &ledger.Ledger{
 				AppID:     appID,
-				Owner:     ledger.Owner{Origin: ledger.OriginGitHub, Repo: repo},
+				Owner:     owner,
 				ClaimedAt: ledger.Timestamp(now),
 			}
 		}
